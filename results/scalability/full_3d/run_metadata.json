@@ -1,0 +1,32 @@
+{
+  "mode": "full",
+  "dimensions": {
+    "2d": [
+      8,
+      12,
+      16,
+      20,
+      30,
+      50,
+      75,
+      100,
+      150,
+      200
+    ],
+    "3d": [
+      8,
+      12,
+      16,
+      20,
+      30,
+      50,
+      75,
+      100
+    ]
+  },
+  "selected_dimension": "3",
+  "replicates": 10,
+  "energy_budget": 200,
+  "sequences_per_length": "three synthetic compositions; up to four documented UniProt fragments through length 30",
+  "note": "The 3D optimizer does not expose convergence histories, duplicate-state counts, or non-collision pruning counts. explored_candidates equals objective calls and may include duplicate conformations; it is not a distinct-state count. These values are unavailable, not inferred."
+}

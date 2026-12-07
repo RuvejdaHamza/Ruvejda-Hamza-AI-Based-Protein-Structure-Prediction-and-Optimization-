@@ -289,3 +289,49 @@ python -m unittest discover -s tests -v
 - `src\hp_folding\webapp.py` dhe `web.html` — serveri dhe ndërfaqja web.
 - `src\hp_folding\experiment_runner.py` — ekzekutimi i eksperimenteve.
 - `tests\` — testet automatike.
+
+## Studimi i ri i shkallëzueshmërisë 2D dhe 3D
+
+Skripti `scripts/scalability_experiments.py` përfshin rrjetën 2D me gjatësi
+8, 12, 16, 20, 30, 50, 75, 100, 150 dhe 200, dhe rrjetën 3D me gjatësi
+8, 12, 16, 20, 30, 50, 75 dhe 100. Për çdo gjatësi përdoren tri modele
+sintetike me përbërje të ndryshme H/P. Për gjatësitë deri në 30 përfshihen
+gjithashtu prefikse të dokumentuara të HBB (P68871), INS (P01308), LYZ
+(P61626) dhe CYCS (P99999). GA, SA dhe hibridi marrin të njëjtin buxhet
+vlerësimesh brenda secilit dimension. CSV-ja bruto ruan çdo ekzekutim; tabela
+përmbledhëse jep mesataren, medianën, devijimin standard, minimumin dhe
+maksimumin sipas rastit e algoritmit.
+
+Nise fillimisht pilot-in:
+
+```powershell
+py -3.14 -m scripts.scalability_experiments --pilot --budget 20
+```
+
+Ekzekutimi i plotë standard është:
+
+```powershell
+py -3.14 -m scripts.scalability_experiments --budget 200 --replicates 10
+```
+
+Studimet e ndara mund të ekzekutohen me `--dimension 2` ose `--dimension 3`.
+Për të kufizuar studimin në disa gjatësi, përdor `--lengths`, për shembull
+`--dimension 2 --lengths 50,75,100`. Jepi çdo ekzekutimi një `--output-dir`
+të ri që rezultatet e një prove të mos mbishkruajnë një provë tjetër.
+
+Rezultatet e plota 3D me buxhet 200 dhe 10 përsëritje gjenden te
+`results/scalability/full_3d/`. Pilot-i është te `results/scalability/`.
+Prova 2D me buxhet të plotë është e paplotë dhe gjendet te
+`results/scalability/full_2d_50_100/`; statusi dhe arsyeja e ndërprerjes janë
+te `status.json`. Nuk u krijuan rezultate për 2D N=75 ose N=100 në atë provë.
+Vlerat e 3D për konvergjencën dhe numërimin e dublikatave/shkurtimit nuk
+ofrohen nga optimizuesi aktual; CSV-të i lënë bosh. Numri 3D i konfigurimeve
+të eksploruara është numri i thirrjeve të vlerësimit dhe mund të përfshijë
+gjendje të përsëritura.
+
+Për testet përdor instalimin Python përmes `py` në këtë Windows:
+
+```powershell
+$env:PYTHONPATH = "src"
+py -3.14 -m unittest discover -s tests -v
+```

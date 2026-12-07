@@ -1,0 +1,15 @@
+{
+  "mode": "partial_full_budget_run",
+  "requested_lengths": [50, 75, 100],
+  "budget": 200,
+  "replicates_requested": 10,
+  "completed_runs": 6,
+  "completed_case_ids": ["2d_synthetic_H70_block_N50"],
+  "completed_replicates": [1, 2],
+  "completed_algorithms": ["simulated_annealing", "genetic_algorithm", "hybrid_ga_sa"],
+  "completed_best_structures_valid": 6,
+  "interruption": "Stopped during replicate 3, simulated annealing, before that run produced a result row. The run was stopped after observing multi-minute runtimes at N=50.",
+  "observed_wall_seconds_for_completed_rows": 627.3895665999735,
+  "maximum_observed_single_run_seconds": 333.6487929999712,
+  "note": "The CSV contains only completed rows. The interrupted attempt is not represented as a completed or timed-out run. No results were collected for N=75 or N=100 in this run."
+}

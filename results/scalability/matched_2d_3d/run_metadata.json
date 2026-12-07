@@ -1,0 +1,30 @@
+{
+  "mode": "full",
+  "dimensions": {
+    "2d": [
+      8,
+      12,
+      16,
+      20,
+      30,
+      50,
+      75,
+      100
+    ],
+    "3d": [
+      8,
+      12,
+      16,
+      20,
+      30,
+      50,
+      75,
+      100
+    ]
+  },
+  "selected_dimension": "both",
+  "replicates": 3,
+  "energy_budget": 40,
+  "sequences_per_length": "three synthetic compositions; up to four documented UniProt fragments through length 30",
+  "note": "3D explored_candidates counts objective calls, including repeat conformations. 3D duplicate-state and non-collision pruning counts are unavailable. Convergence averages use the full cohort from its first shared checkpoint and carry the last observed incumbent forward between or after recorded evaluations."
+}

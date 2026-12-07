@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from hp_folding.optimizer_3d import (
     ProteinStructure3D,
@@ -46,6 +47,27 @@ class Optimizer3DTests(unittest.TestCase):
                 self.assertGreaterEqual(
                     result.generated_candidates, result.energy_evaluations
                 )
+                history = result.best_energy_history
+                self.assertEqual(len(history), result.energy_evaluations)
+                self.assertEqual(history, tuple(sorted(history, reverse=True)))
+                self.assertEqual(history[-1], result.best_energy)
+
+    def test_hybrid_convergence_keeps_the_ga_incumbent(self):
+        hp_sequence = "HHHHPPHHHHPHHHH"
+        ga = run_3d_algorithm("ga", hp_sequence, max_evaluations=20, seed=42)
+        hybrid = run_3d_algorithm("hybrid", hp_sequence, max_evaluations=40, seed=42)
+        self.assertEqual(hybrid.best_energy_history[:20], ga.best_energy_history)
+        self.assertEqual(hybrid.best_energy_history[20], ga.best_energy)
+
+    def test_ga_scores_equivalent_cubic_walks_only_once(self):
+        chain = ProteinStructure3D(((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)))
+        rotated = ProteinStructure3D(tuple((y + 5, 3, -x) for x, y, _ in chain.coordinates))
+        straight = ProteinStructure3D(tuple((index, 0, 0) for index in range(4)))
+        with patch("hp_folding.optimizer_3d._random_structure", side_effect=(chain, rotated, straight)):
+            result = run_3d_algorithm("ga", "HHHH", max_evaluations=3)
+        self.assertEqual(result.unique_energy_evaluations, 2)
+        self.assertEqual(result.duplicate_candidates, 1)
+        self.assertEqual(result.best_energy_history, (-1.0, -1.0, -1.0))
 
     def test_invalid_3d_inputs_are_rejected(self):
         with self.assertRaises(ValueError):

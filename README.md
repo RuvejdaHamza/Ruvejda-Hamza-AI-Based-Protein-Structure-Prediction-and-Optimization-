@@ -245,10 +245,10 @@ python -m hp_folding.experiment_runner --budget-study
 
 Ekzekutimi i plotë i studimit të buxhetit është i madh; për kontroll të shpejtë
 ekzekuto `python -m hp_folding.experiment_runner --budget-study --smoke-test`.
-Rezultatet 3D nuk përfshihen ende në runner-in e eksperimenteve dhe grafikët
-e shkallëzimit; 3D mund të provohet dhe krahasohet në faqen web. Tabela web
-tregon energjinë, numrin e kandidatëve të gjeneruar/të vlefshëm/të
-pavlefshëm, evaluimet, kohën dhe memorien e gjurmuar.
+Komanda `hp_folding.experiment_runner` mbulon eksperimentet 2D. Për
+eksperimentet dhe grafikët 3D përdor `scripts.scalability_experiments`.
+Tabela web tregon energjinë, kandidatët e gjeneruar, të vlefshëm e të
+pavlefshëm, vlerësimet, kohën dhe memorien e gjurmuar.
 
 CSV-të e eksperimenteve përfshijnë numrin e kandidatëve të refuzuar si
 përplasje, dublikatat e sakta, dublikatat ekuivalente nga simetria dhe
@@ -316,18 +316,40 @@ py -3.14 -m scripts.scalability_experiments --budget 200 --replicates 10
 
 Studimet e ndara mund të ekzekutohen me `--dimension 2` ose `--dimension 3`.
 Për të kufizuar studimin në disa gjatësi, përdor `--lengths`, për shembull
-`--dimension 2 --lengths 50,75,100`. Jepi çdo ekzekutimi një `--output-dir`
-të ri që rezultatet e një prove të mos mbishkruajnë një provë tjetër.
+`--dimension 2 --lengths 50,75,100`. Për krahasim me të njëjtat sekuenca,
+buxhet dhe përsëritje në të dy dimensionet, përdor:
+
+```powershell
+py -3.14 -m scripts.scalability_experiments --dimension both --lengths 8,12,16,20,30,50,75,100 --budget 40 --replicates 3 --output-dir results/scalability/matched_2d_3d
+```
+
+`paired_comparison.csv` lidh ekzekutimet sipas sekuencës, algoritmit dhe
+përsëritjes. `convergence_runs.csv` ruan energjinë më të mirë të arritur në
+pikat e regjistruara. Në 3D ruhet çdo vlerësim, duke përfshirë kalimin nga GA
+te SA në hibrid. Në grafik, mesatarja raportohet kur janë të pranishme të
+gjitha ekzekutimet e grupit. Midis pikave ruhet vlera e fundit e regjistruar.
 
 Rezultatet e plota 3D me buxhet 200 dhe 10 përsëritje gjenden te
 `results/scalability/full_3d/`. Pilot-i është te `results/scalability/`.
 Prova 2D me buxhet të plotë është e paplotë dhe gjendet te
 `results/scalability/full_2d_50_100/`; statusi dhe arsyeja e ndërprerjes janë
 te `status.json`. Nuk u krijuan rezultate për 2D N=75 ose N=100 në atë provë.
-Vlerat e 3D për konvergjencën dhe numërimin e dublikatave/shkurtimit nuk
-ofrohen nga optimizuesi aktual; CSV-të i lënë bosh. Numri 3D i konfigurimeve
-të eksploruara është numri i thirrjeve të vlerësimit dhe mund të përfshijë
-gjendje të përsëritura.
+CSV-të e studimit historik 3D me buxhet 200 nuk kanë të dhëna konvergjence.
+Optimizuesi aktual 3D refuzon përplasjet dhe ruan energjinë për çdo klasë
+simetrie të rrjetës kubike. Për të ndërtuar çelësin, hapat e zinxhirit
+emërtojnë boshtet sipas rendit të paraqitjes dhe orientimit të tyre të parë.
+Kështu, zhvendosjet, rrotullimet dhe pasqyrimet marrin të njëjtin çelës.
+Çelësi llogaritet në O(N) dhe cache-i përdor deri në O(BN) memorie shtesë
+për buxhet B. GA dhe SA në hibrid e përdorin të njëjtin cache.
+
+Në CSV-në e re 3D, `duplicate_candidates` numëron kërkesat e shërbyera
+nga cache-i dhe `explored_candidates` numëron klasat e simetrisë me energji
+të llogaritur. Buxheti dhe konvergjenca ende numërojnë çdo kërkesë, duke
+ruajtur ekzekutimet e krahasueshme me rezultatet historike. Metrika
+`eliminated_fraction` pjesëton shumën e përplasjeve dhe kërkesave të
+shërbyera nga cache-i me kandidatët e gjeneruar. Kjo normë vlen për
+kandidatët e atij ekzekutimi. Matjet me cache ruhen te
+`results/scalability/reduction_3d/`.
 
 Për testet përdor instalimin Python përmes `py` në këtë Windows:
 

@@ -94,7 +94,8 @@ def _run_3d(case: ExperimentCase, algorithm: str, replicate: int,
         raise RuntimeError(f"Invalid or inconsistent 3D result for {case.case_id}")
     saw_log = (0.0 if case.length == 1 else
                math.log10(6) + (case.length - 2) * math.log10(5))
-    explored = result.energy_evaluations
+    explored = result.unique_energy_evaluations
+    eliminated = result.invalid_candidates + result.duplicate_candidates
     fraction_log = math.log10(explored) - saw_log if explored else None
     return {
         "dimension": 3, "case_id": case.case_id, "protein_length": case.length,
@@ -102,7 +103,7 @@ def _run_3d(case: ExperimentCase, algorithm: str, replicate: int,
         "sequence": case.sequence, "hp_sequence": case.hp_sequence,
         "algorithm": algorithm, "replicate": replicate, "root_seed": root_seed,
         "random_seed": seed, "status": "completed", "valid_best_structure": valid,
-        "initial_energy": None, "final_energy": result.final_energy,
+        "initial_energy": result.best_energy_history[0], "final_energy": result.final_energy,
         "best_energy": result.best_energy,
         "normalized_best_energy_per_residue": result.best_energy / case.length,
         "energy_evaluations": result.energy_evaluations,
@@ -111,13 +112,20 @@ def _run_3d(case: ExperimentCase, algorithm: str, replicate: int,
         "valid_candidates": result.valid_candidates,
         "invalid_candidates": result.invalid_candidates,
         "collision_rejected_candidates": result.invalid_candidates,
-        "duplicate_candidates": None, "pruned_candidates": None,
+        "duplicate_candidates": result.duplicate_candidates, "pruned_candidates": None,
+        "eliminated_candidates": eliminated,
+        "eliminated_fraction": eliminated / result.generated_candidates,
         "explored_candidates": explored,
         "theoretical_saw_upper_bound": (1 if case.length == 1 else 6 * 5 ** (case.length - 2)),
         "log10_theoretical_saw_upper_bound": saw_log,
         "log10_explored_fraction": fraction_log,
         "explored_fraction": 10 ** fraction_log if fraction_log is not None and fraction_log > -323 else 0.0 if fraction_log is not None else None,
-        "convergence_json": None, "runtime_seconds": runtime,
+        "convergence_json": json.dumps({
+            "best_energy_history": result.best_energy_history,
+            "energy_evaluations_history": list(range(1, result.energy_evaluations + 1)),
+        }),
+        "convergence_evaluations_to_best": result.best_energy_history.index(result.best_energy) + 1,
+        "runtime_seconds": runtime,
         "peak_memory_bytes": peak,
     }
 
@@ -132,13 +140,15 @@ def _plot(summary: pd.DataFrame, output: Path) -> None:
         median_peak_memory_bytes=("peak_memory_bytes_median", "median"),
         mean_best_energy=("best_energy_mean", "mean"),
         mean_explored_candidates=("mean_explored_candidates", "mean"),
+        mean_eliminated_fraction=("eliminated_fraction_mean", "mean"),
         valid_candidate_rate=("valid_candidate_rate", "mean"),
     )
     metrics = (
         ("median_runtime_seconds", "Execution time", "seconds", "runtime_vs_length.png"),
         ("median_peak_memory_bytes", "Peak traced memory", "bytes", "memory_vs_length.png"),
         ("mean_best_energy", "Mean best HP energy", "energy", "energy_vs_length.png"),
-        ("mean_explored_candidates", "Objective evaluation calls", "calls (may repeat states)", "explored_vs_length.png"),
+        ("mean_explored_candidates", "Distinct conformations evaluated", "conformations", "explored_vs_length.png"),
+        ("mean_eliminated_fraction", "Candidates filtered or scored from cache", "fraction of generated candidates", "eliminated_fraction_vs_length.png"),
     )
     for column, title, ylabel, filename in metrics:
         fig, ax = plt.subplots(figsize=(9, 5.5))
@@ -168,14 +178,14 @@ def _plot(summary: pd.DataFrame, output: Path) -> None:
 
 def _write_convergence(runs: pd.DataFrame, output: Path) -> None:
     rows = []
-    for run in runs[runs.dimension.eq(2)].itertuples(index=False):
+    for run in runs.itertuples(index=False):
         if not isinstance(run.convergence_json, str):
             continue
         data = json.loads(run.convergence_json)
         energies = data.get("best_energy_history", [])
         evaluations = data.get("energy_evaluations_history", [])
         rows.extend({
-            "dimension": 2, "algorithm": run.algorithm,
+            "dimension": run.dimension, "algorithm": run.algorithm,
             "case_id": run.case_id, "replicate": run.replicate,
             "energy_evaluation": int(count), "best_energy": float(energy),
         } for count, energy in zip(evaluations, energies))
@@ -183,18 +193,55 @@ def _write_convergence(runs: pd.DataFrame, output: Path) -> None:
         return
     convergence = pd.DataFrame(rows)
     convergence.to_csv(output / "convergence_runs.csv", index=False, encoding="utf-8")
-    mean_curve = convergence.groupby(["algorithm", "energy_evaluation"], as_index=False).best_energy.mean()
+    grid = []
+    for _, history in convergence.groupby(["dimension", "algorithm", "case_id", "replicate"]):
+        history = history.drop_duplicates("energy_evaluation", keep="last").set_index("energy_evaluation")
+        grid.append(history.reindex(range(history.index.min(), runs.energy_budget_limit.max() + 1)).ffill())
+    aligned = pd.concat(grid).reset_index(names="energy_evaluation")
+    aligned["dimension"] = aligned["dimension"].astype(int)
+    group_keys = ["dimension", "algorithm"]
+    cohort_sizes = (
+        convergence.drop_duplicates([*group_keys, "case_id", "replicate"])
+        .groupby(group_keys).size().rename("cohort_size")
+    )
+    mean_curve = (
+        aligned.groupby([*group_keys, "energy_evaluation"], as_index=False)
+        .best_energy.agg(["mean", "size"])
+        .rename(columns={"mean": "best_energy", "size": "run_count"})
+        .merge(cohort_sizes.reset_index(), on=group_keys)
+    )
+    mean_curve = mean_curve[mean_curve.run_count.eq(mean_curve.cohort_size)]
     mean_curve.to_csv(output / "convergence_summary.csv", index=False, encoding="utf-8")
     fig, ax = plt.subplots(figsize=(9, 5.5))
-    for algorithm, values in mean_curve.groupby("algorithm"):
-        ax.plot(values.energy_evaluation, values.best_energy, label=algorithm)
-    ax.set(title="2D convergence (mean best-so-far energy)",
+    for (dimension, algorithm), values in mean_curve.groupby(group_keys):
+        ax.plot(values.energy_evaluation, values.best_energy, label=f"{dimension}D {algorithm}")
+    ax.set(title="Convergence (mean best-so-far energy)",
            xlabel="Objective evaluations", ylabel="Best energy")
     ax.grid(True, alpha=.25)
     ax.legend()
     fig.tight_layout()
-    fig.savefig(output / "plots" / "convergence_2d.png", dpi=180)
+    dimensions = sorted(mean_curve.dimension.unique())
+    suffix = "_".join(f"{dimension}d" for dimension in dimensions)
+    fig.savefig(output / "plots" / f"convergence_{suffix}.png", dpi=180)
     plt.close(fig)
+
+
+def _write_paired_comparison(runs: pd.DataFrame, output: Path) -> None:
+    keys = ["protein_length", "sequence_type", "source", "sequence", "hp_sequence",
+            "algorithm", "replicate", "root_seed", "energy_budget_limit"]
+    metrics = ["case_id", "status", "valid_best_structure", "best_energy",
+               "energy_evaluations", "convergence_evaluations_to_best",
+               "runtime_seconds", "peak_memory_bytes"]
+    paired = runs.loc[runs.dimension.eq(2), keys + metrics].merge(
+        runs.loc[runs.dimension.eq(3), keys + metrics],
+        how="outer", on=keys, suffixes=("_2d", "_3d"), validate="one_to_one",
+        indicator=True,
+    )
+    if not paired["_merge"].eq("both").all():
+        raise RuntimeError("The 2D and 3D experiments did not cover the same cases")
+    paired = paired.drop(columns="_merge")
+    paired["best_energy_3d_minus_2d"] = paired.best_energy_3d - paired.best_energy_2d
+    paired.to_csv(output / "paired_comparison.csv", index=False, encoding="utf-8")
 
 
 def main() -> None:
@@ -226,7 +273,9 @@ def main() -> None:
                 parser.error(f"3D lengths must come from {LENGTHS_3D}")
             lengths_3d = requested_lengths
         else:
-            parser.error("Use --dimension 2 or 3 with --lengths")
+            if any(length not in LENGTHS_3D for length in requested_lengths):
+                parser.error(f"Shared lengths must come from {LENGTHS_3D}")
+            lengths_2d = lengths_3d = requested_lengths
     repetitions = 1 if args.pilot else args.replicates
     records: list[dict[str, object]] = []
     run_index = 0
@@ -254,7 +303,7 @@ def main() -> None:
     numeric = ["best_energy", "normalized_best_energy_per_residue", "final_energy",
                "runtime_seconds", "peak_memory_bytes", "energy_evaluations",
                "generated_candidates", "valid_candidates", "invalid_candidates",
-               "explored_candidates"]
+               "explored_candidates", "eliminated_fraction"]
     group = runs.groupby(["dimension", "protein_length", "case_id", "algorithm"], dropna=False)
     summary = group[numeric].agg(["mean", "median", "std", "min", "max"])
     summary.columns = [f"{metric}_{stat}" for metric, stat in summary.columns]
@@ -270,13 +319,15 @@ def main() -> None:
     summary.to_csv(args.output_dir / "summary.csv", index=False, encoding="utf-8")
     _plot(summary, args.output_dir)
     _write_convergence(runs, args.output_dir)
+    if args.dimension == "both" and lengths_2d == lengths_3d:
+        _write_paired_comparison(runs, args.output_dir)
     mode = "pilot" if args.pilot else "full"
     (args.output_dir / "run_metadata.json").write_text(json.dumps({
         "mode": mode, "dimensions": {"2d": list(lengths_2d), "3d": list(lengths_3d)},
         "selected_dimension": args.dimension,
         "replicates": repetitions, "energy_budget": args.budget,
         "sequences_per_length": "three synthetic compositions; up to four documented UniProt fragments through length 30",
-        "note": "The 3D optimizer does not expose convergence histories, duplicate-state counts, or non-collision pruning counts. explored_candidates equals objective calls and may include duplicate conformations; it is not a distinct-state count. These values are unavailable, not inferred."
+        "note": "In 3D, explored_candidates counts distinct cubic symmetry classes scored, duplicate_candidates counts cache hits, and eliminated_fraction includes collision rejections and cache hits among generated candidates. Budget and convergence count all requests, including cache hits. Convergence averages use the full cohort from its first shared checkpoint and carry the last observed incumbent forward between or after recorded evaluations."
     }, indent=2), encoding="utf-8")
     print(f"Saved {len(runs)} measured runs to {args.output_dir}")
 

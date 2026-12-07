@@ -48,6 +48,9 @@ class Optimizer3DResult:
     generated_candidates: int
     valid_candidates: int
     invalid_candidates: int
+    best_energy_history: tuple[float, ...] = ()
+    unique_energy_evaluations: int = 0
+    duplicate_candidates: int = 0
 
 
 def _add(first: Coordinate3D, second: Direction3D) -> Coordinate3D:
@@ -242,14 +245,14 @@ def _random_neighbor(
 
 
 def _run_sa(
-    hp_sequence: str,
+    scorer: _EnergyScorer,
     initial: ProteinStructure3D,
     max_evaluations: int,
     generator: random.Random,
 ) -> tuple[ProteinStructure3D, float, float, int, str, int, int, int]:
     # Përmirëson strukturën me Simulated Annealing në rrjetë 3D.
     current = initial
-    current_energy = calculate_energy_3d(hp_sequence, current)
+    current_energy = scorer.evaluate(current)
     evaluations = 1
     best = current
     best_energy = current_energy
@@ -260,7 +263,7 @@ def _run_sa(
     valid_candidates = 1
     invalid_candidates = 0
 
-    while evaluations < max_evaluations and attempts < max_attempts:
+    while len(initial.coordinates) >= 3 and evaluations < max_evaluations and attempts < max_attempts:
         attempts += 1
         candidate, generated, invalid = _random_neighbor(current, generator)
         generated_candidates += generated
@@ -268,7 +271,7 @@ def _run_sa(
         if candidate is None:
             continue
         valid_candidates += 1
-        candidate_energy = calculate_energy_3d(hp_sequence, candidate)
+        candidate_energy = scorer.evaluate(candidate)
         evaluations += 1
         difference = candidate_energy - current_energy
         if difference <= 0 or generator.random() < math.exp(-difference / temperature):
@@ -328,7 +331,7 @@ def _child_genome(
 
 
 def _run_ga(
-    hp_sequence: str,
+    scorer: _EnergyScorer,
     max_evaluations: int,
     generator: random.Random,
 ) -> tuple[ProteinStructure3D, float, int, int, int, int]:
@@ -343,9 +346,9 @@ def _run_ga(
     invalid_candidates = 0
     for _ in range(population_size):
         generated_candidates += 1
-        structure = _random_structure(len(hp_sequence), generator)
+        structure = _random_structure(len(scorer.hp_sequence), generator)
         valid_candidates += 1
-        energy = calculate_energy_3d(hp_sequence, structure)
+        energy = scorer.evaluate(structure)
         population.append((_direction_genome(structure), structure, energy))
         evaluations += 1
 
@@ -369,7 +372,7 @@ def _run_ga(
                 invalid_candidates += 1
                 continue
             valid_candidates += 1
-            energy = calculate_energy_3d(hp_sequence, structure)
+            energy = scorer.evaluate(structure)
             evaluations += 1
             next_population.append((genome, structure, energy))
         if len(next_population) == 1:
@@ -387,6 +390,39 @@ def _run_ga(
         valid_candidates,
         invalid_candidates,
     )
+
+
+def _symmetry_key(structure: ProteinStructure3D) -> bytes:
+    """Canonicalize a valid walk under translations and cubic symmetries."""
+    axis_codes: dict[int, tuple[int, int]] = {}
+    key = bytearray()
+    for step in _direction_genome(structure):
+        axis = 0 if step[0] else 1 if step[1] else 2
+        sign = step[axis]
+        # The first step along each new axis sets its canonical order and sign.
+        if axis not in axis_codes:
+            axis_codes[axis] = (2 * len(axis_codes), sign)
+        code, initial_sign = axis_codes[axis]
+        key.append(code + (sign != initial_sign))
+    return bytes(key)
+
+
+class _EnergyScorer:
+    """Reuse energies of equivalent conformations within one run."""
+
+    def __init__(self, hp_sequence: str) -> None:
+        self.hp_sequence = hp_sequence
+        self.energies: dict[bytes, float] = {}
+        self.best_energy_history: list[float] = []
+
+    def evaluate(self, structure: ProteinStructure3D) -> float:
+        key = _symmetry_key(structure)
+        if key not in self.energies:
+            self.energies[key] = calculate_energy_3d(self.hp_sequence, structure)
+        energy = self.energies[key]
+        history = self.best_energy_history
+        history.append(min(history[-1], energy) if history else energy)
+        return energy
 
 
 def run_3d_algorithm(
@@ -411,6 +447,7 @@ def run_3d_algorithm(
         raise ValueError("seed must be an integer.")
 
     generator = random.Random(seed)
+    scorer = _EnergyScorer(normalized)
     started = perf_counter()
     if algorithm == "sa":
         initial = _random_structure(len(normalized), generator)
@@ -424,7 +461,7 @@ def run_3d_algorithm(
             valid_candidates,
             invalid_candidates,
         ) = _run_sa(
-            normalized,
+            scorer,
             initial,
             max_evaluations,
             generator,
@@ -438,7 +475,7 @@ def run_3d_algorithm(
             valid_candidates,
             invalid_candidates,
         ) = _run_ga(
-            normalized,
+            scorer,
             max_evaluations,
             generator,
         )
@@ -455,7 +492,7 @@ def run_3d_algorithm(
             valid_candidates,
             invalid_candidates,
         ) = _run_ga(
-            normalized,
+            scorer,
             ga_budget,
             generator,
         )
@@ -472,7 +509,7 @@ def run_3d_algorithm(
                 sa_valid,
                 sa_invalid,
             ) = _run_sa(
-                    normalized,
+                    scorer,
                     best,
                     sa_budget,
                     random.Random(generator.getrandbits(64)),
@@ -496,4 +533,7 @@ def run_3d_algorithm(
         generated_candidates=generated_candidates,
         valid_candidates=valid_candidates,
         invalid_candidates=invalid_candidates,
+        best_energy_history=tuple(scorer.best_energy_history),
+        unique_energy_evaluations=len(scorer.energies),
+        duplicate_candidates=evaluations - len(scorer.energies),
     )

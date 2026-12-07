@@ -1,0 +1,32 @@
+{
+  "mode": "full",
+  "dimensions": {
+    "2d": [
+      8,
+      12,
+      16,
+      20,
+      30,
+      50,
+      75,
+      100,
+      150,
+      200
+    ],
+    "3d": [
+      8,
+      12,
+      16,
+      20,
+      30,
+      50,
+      75,
+      100
+    ]
+  },
+  "selected_dimension": "3",
+  "replicates": 3,
+  "energy_budget": 40,
+  "sequences_per_length": "three synthetic compositions; up to four documented UniProt fragments through length 30",
+  "note": "In 3D, explored_candidates counts distinct cubic symmetry classes scored, duplicate_candidates counts cache hits, and eliminated_fraction includes collision rejections and cache hits among generated candidates. Budget and convergence count all requests, including cache hits. Convergence averages use the full cohort from its first shared checkpoint and carry the last observed incumbent forward between or after recorded evaluations."
+}

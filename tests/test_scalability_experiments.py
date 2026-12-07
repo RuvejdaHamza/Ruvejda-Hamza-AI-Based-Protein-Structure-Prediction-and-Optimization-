@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from scripts.scalability_experiments import (
@@ -37,8 +38,17 @@ class ScalabilityExperimentTests(unittest.TestCase):
             first["generated_candidates"],
             first["valid_candidates"] + first["invalid_candidates"],
         )
-        self.assertIsNone(first["duplicate_candidates"])
-        self.assertIsNone(first["convergence_json"])
+        self.assertEqual(first["duplicate_candidates"] + first["explored_candidates"], 20)
+        self.assertEqual(
+            first["eliminated_candidates"],
+            first["collision_rejected_candidates"] + first["duplicate_candidates"],
+        )
+        convergence = json.loads(first["convergence_json"])
+        self.assertEqual(convergence, json.loads(second["convergence_json"]))
+        self.assertEqual(convergence["energy_evaluations_history"], list(range(1, 21)))
+        energies = convergence["best_energy_history"]
+        self.assertEqual(energies[-1], first["best_energy"])
+        self.assertEqual(first["convergence_evaluations_to_best"], energies.index(first["best_energy"]) + 1)
 
     def test_long_sequences_keep_valid_structures_and_memory_measurements(self):
         case_2d = _cases("2d", (100,))[0]
